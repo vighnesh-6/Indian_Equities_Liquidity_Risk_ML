@@ -320,11 +320,9 @@ def test_phase5_and_phase7_artifacts_untouched():
         Path("src/labels/lrs.py"),
         Path("src/labels/targets.py"),
         Path("reports/phase6_eda_findings_report.md"),
-        Path("reports/phase7_data_eligibility_audit.md"),
         Path("reports/phase7_implementation_report.md"),
         Path("reports/phase8_batch2_feature_selection_report.md"),
-        Path("reports/phase8_batch3_readiness_audit.md"),
-        Path("reports/phase8_batch3_final_clarification_audit.md"),
+        Path("reports/FINAL_RESEARCH_AUDIT.md"),
     ]
 
     for artifact in critical_artifacts:
