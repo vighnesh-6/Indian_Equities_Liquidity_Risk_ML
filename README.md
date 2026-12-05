@@ -45,8 +45,8 @@ I engineered and validated an end-to-end ML system that extracts equivalent earl
 
 | User / Stakeholder | Core Operational Need | How This System Is Used |
 | :--- | :--- | :--- |
-| **Execution Desks** | Avoid crossing wide bid-ask spreads during thin order-book sessions | When $P(\text{HRE\_5d}) \ge 0.534$, shift from aggressive market orders to passive limit orders or multi-day VWAP/TWAP slicing |
-| **Portfolio & Risk Managers** | Prevent capital from getting trapped in illiquid mid/small-cap positions | Enforce participation caps ($\le 5\%$ ADV) when `amihud_ma20` enters the top quintile and track segment-level breadth |
+| **Execution Desks** | Avoid crossing wide bid-ask spreads during thin order-book sessions | When `P(HRE_5d) >= 0.534`, shift from aggressive market orders to passive limit orders or multi-day VWAP/TWAP slicing |
+| **Portfolio & Risk Managers** | Prevent capital from getting trapped in illiquid mid/small-cap positions | Enforce participation caps (`<= 5% ADV`) when `amihud_ma20` enters the top quintile and track segment-level breadth |
 | **Market Surveillance / Quants** | Catch unprecedented structural dislocations (elections, halts, flash shocks) | Monitor `Isolation Forest` anomaly clustering (`scaled score >= 43.12`) as an orthogonal market-wide tripwire |
 | **Retail Traders & Analysts** | Understand hidden slippage risk before placing large orders | Check current `LRS` (`0–100`) and 5-day freeze probability before entering or sizing trades |
 
@@ -66,12 +66,12 @@ I constructed a **stratified 300-stock NSE universe** (`configs/universe.json`) 
 | :--- | :---: | :--- |
 | **Raw & Cleaned SSOT (`ohlcv_clean.parquet`)** | **565,190** | `2,176` trading sessions (`2018-01-01` to `2026-10-23`). **0 rows dropped**; anomalies flagged to keep rolling time windows intact. |
 | **Post-Warmup Analysis Set** | **541,190** | First **80 sessions** per stock flagged `is_warmup=True` so 60-day rolling betas, correlations, and MAs stabilize with zero burn-in `NaN`s. |
-| **Eligible Training Partition** | **466,346** | Dates $\le$ `2025-10-10` with valid `hre_5d_train` labels (`18.22%` positive prevalence). |
+| **Eligible Training Partition** | **466,346** | Dates `<= 2025-10-10` with valid `hre_5d_train` labels (`18.22%` positive prevalence). |
 | **Boundary Embargo** | **1,424** | `2025-10-13` to `2025-10-17` (5 sessions masked to `NaN` to strictly isolate training from holdout). |
 | **Terminal Holdout Partition** | **74,334** (`71,756` valid) | `250` sessions (`2025-10-20` to `2026-10-23`); `2,578` rows excluded for trailing 5-day horizon/halts (`16.55%` positive prevalence). |
 
 * **Zero-Volume Sessions (`751` rows):** Flagged (`is_zero_volume=True`) with return set to `0.0` rather than deleted, preserving continuous lookback arrays.
-* **Corporate Actions & Invariants:** Audited $>50\%$ single-day price jumps against NSE splits/bonuses; flagged 3 legitimate short-history listings (`VAML.NS`, `VOGL.NS`, `VISL.NS`, `91` rows each); tagged 1-hour **Diwali Muhurat** sessions (`is_muhurat_session`) and causally aligned 5 unmatched `^NSEI` benchmark dates using $t-1$; asserted `High >= max(Open, Close)` and `Low <= min(Open, Close)` across 100% of rows.
+* **Corporate Actions & Invariants:** Audited `> 50%` single-day price jumps against NSE splits/bonuses; flagged 3 legitimate short-history listings (`VAML.NS`, `VOGL.NS`, `VISL.NS`, `91` rows each); tagged 1-hour **Diwali Muhurat** sessions (`is_muhurat_session`) and causally aligned 5 unmatched `^NSEI` benchmark dates using `t-1`; asserted `High >= max(Open, Close)` and `Low <= min(Open, Close)` across 100% of rows.
 
 ---
 
@@ -81,7 +81,7 @@ I constructed a **stratified 300-stock NSE universe** (`configs/universe.json`) 
 * **Severe Fat Tails (Leptokurtosis):** Daily returns exhibit excess kurtosis from **`11.42` (Large Cap)** to **`16.94` (Small Cap)**, and downside semi-deviation exceeds **`30`**—proving Gaussian assumptions fail and justifying non-linear tree ensembles.
 * **Bid-Ask Spread Skew:** Median **Corwin–Schultz** spread widens from **`0.62%` (`62 bps`)** in Large Caps to **`1.08%` (`108 bps`)** in Mid Caps and **`1.74%` (`174 bps`)** in Small Caps (**`2.8x` wider**).
 * **Amihud Price Impact Skew:** Median **Amihud illiquidity** scales from **`3.16e-06` (Large)** to **`2.01e-05` (Mid)** and **`3.74e-05` (Small)** (`7.15x` overall Small vs. Large median ratio; surged **`15.3x`** during COVID-19 March 2020).
-* **Multicollinearity Clusters:** Spearman correlation exposed dense redundancies (`volume_ratio` vs. `turnover_ratio` $r=0.995$; `parkinson_vol` vs. `daily_range_ma20` $r=0.991$; `amihud_ma20` vs. `turnover_ma20` $r=-0.941$), driving disciplined feature pruning.
+* **Multicollinearity Clusters:** Spearman correlation exposed dense redundancies (`volume_ratio` vs. `turnover_ratio` `r = 0.995`; `parkinson_vol` vs. `daily_range_ma20` `r = 0.991`; `amihud_ma20` vs. `turnover_ma20` `r = -0.941`), driving disciplined feature pruning.
 
 ### 4.2 Feature Families (`55` Core + `3` India VIX = `58` Candidates)
 1. **Returns & Price Behaviour (`F01–F10`):** `daily_return`, `log_return`, 5d/20d/60d returns, Z-scores (`return_z5`, `return_z20`), MA ratios (`price_rel_ma20`, `price_rel_ma60`).
@@ -105,18 +105,26 @@ I constructed a **stratified 300-stock NSE universe** (`configs/universe.json`) 
 ### 5.1 Rule-Based Composite Liquidity Risk Score (`LRS`, `0–100`)
 Computed daily via cross-sectional percentile ranking **independently within each market-cap tier** (`Large`, `Mid`, `Small`) so Small Caps are not structurally penalized against Large Caps (`src/labels/lrs.py`):
 
-$$\text{LRS}(i, t, s) = 0.35 \cdot R_{t,s}(\text{amihud\_ma20}) + 0.25 \cdot R_{t,s}(\text{cs\_spread\_ma10}) + 0.20 \cdot R^{-1}_{t,s}(\text{volume\_z20}) + 0.20 \cdot R_{t,s}(\text{downside\_vol\_20d})$$
+```text
+LRS(i, t, s) = 0.35 * Rank(amihud_ma20)
+             + 0.25 * Rank(cs_spread_ma10)
+             + 0.20 * InvRank(volume_z20)
+             + 0.20 * Rank(downside_vol_20d)
+```
 
 ### 5.2 Forward 5-Day High-Risk Event Target (`HRE_5d`)
-A binary label (`1/0`) indicating whether a stock enters the **worst 10% of historical liquidity conditions** at any point over the **next 5 trading days** ($t+1 \dots t+5$), evaluated against **frozen training-set 90th-percentile thresholds**:
+A binary label (`1/0`) indicating whether a stock enters the **worst 10% of historical liquidity conditions** at any point over the **next 5 trading days** (`t+1` to `t+5`), evaluated against **frozen training-set 90th-percentile thresholds**:
 * **Large Cap:** `73.8298` | **Mid Cap:** `72.3251` | **Small Cap:** `72.4359`
 
-$$\text{HRE\_5d}_t = \mathbb{I}\left(\max_{k \in \{1..5\}} \text{LRS}_{t+k} \ge \tau^{90}_s\right)$$
+```text
+HRE_5d(t) = 1  if  max(LRS[t+1 .. t+5]) >= segment_90th_percentile_threshold
+          = 0  otherwise
+```
 
 ### 5.3 Leakage-Safe Time-Series Validation
 * **No raw `date` or `time` columns** are ever fed into the models; time-series structure is encoded strictly via causal rolling windows.
 * **10-Fold Purged Expanding-Window Walk-Forward CV:** Training expands chronologically (`~260k` to `~460k` rows) across `10` out-of-fold `60`-day validation blocks (`163,357` OOS rows), with a **5-session purge** and **1-session embargo** between train and validation folds so forward 5-day labels never overlap across boundaries.
-* **No SMOTE:** Class imbalance (`18.22%` train / `16.55%` holdout) is handled via `class_weight='balanced'`, **PR-AUC** evaluation, and inner-CV threshold calibration ($\tau^* = 0.534$) rather than synthetic time-series interpolation.
+* **No SMOTE:** Class imbalance (`18.22%` train / `16.55%` holdout) is handled via `class_weight='balanced'`, **PR-AUC** evaluation, and inner-CV threshold calibration (`tau* = 0.534`) rather than synthetic time-series interpolation.
 
 ---
 
@@ -131,16 +139,16 @@ $$\text{HRE\_5d}_t = \mathbb{I}\left(\max_{k \in \{1..5\}} \text{LRS}_{t+k} \ge 
 | **`CFG_01_LR_STD`** | 20 | Median + StandardScaler | 0.4990 | 0.4051 | 81.18% | 0.7938 | 0.1298 | 0 / 13 | Baseline |
 | **`CFG_02_LR_ROB`** | 20 | Median + RobustScaler | 0.4990 | 0.4050 | 81.17% | 0.7937 | 0.1298 | 0 / 13 | Sensitivity |
 
-* **HGBT Operating Point ($\tau^* = 0.534$):** Calibrated $F_1 = \mathbf{0.5313}$ (**Precision `50.50%`**, **Recall `56.04%`**, **Balanced Accuracy `72.57%`**, **Raw Accuracy `83.64%`**), **Kendall's $\tau = +1.000$** rank preservation, and **Large-Cap PR-AUC `0.6268`** / **Mid-Cap `0.5912`** / **Small-Cap `0.5879`**.
+* **HGBT Operating Point (`tau* = 0.534`):** Calibrated `F1 = 0.5313` (**Precision `50.50%`**, **Recall `56.04%`**, **Balanced Accuracy `72.57%`**, **Raw Accuracy `83.64%`**), **Kendall's tau = `+1.000`** rank preservation, and **Large-Cap PR-AUC `0.6268`** / **Mid-Cap `0.5912`** / **Small-Cap `0.5879`**.
 * **Unsupervised Anomaly Surveillance (`CFG_06_IF`):** Completely target-independent (`100` trees). At scaled threshold **`43.12`**, flagged **`2.34%`** of holdout sessions (`1,738 / 74,334`) with **`1.18x` HRE enrichment** (`19.38%` realized HRE when flagged vs. `16.48%` unflagged) and stable score distribution (Holdout Mean `13.91` vs. CV Mean `14.25`).
 
 ### 6.2 Explainability (`XAI`) & Macro Stress Findings
 * **Top Permutation Importance Drivers (Out-of-Sample PR-AUC Loss):**
-  1. `amihud_ma20` (**`-0.2233`**, $>35\%$ of total predictive signal)
+  1. `amihud_ma20` (**`-0.2233`**, `> 35%` of total predictive signal)
   2. `cs_spread_ma10` (**`-0.1291`**, market-maker adverse selection)
   3. `downside_vol_20d` (**`-0.0890`**, **7x stronger** than symmetric `vol_20d` `-0.0126`, proving sell-side panic drives freezes)
   4. `log_volume` (**`-0.0558`**), `vix_close` (**`-0.0279`**), `nifty_vol_20d` (**`-0.0193`**)
-* **86-Event Study & 7 Stress Episodes (`reports/phase9/`):** Regulatory interventions (`+130.6%` median spread jump) and electoral shocks (`+103.4%`) hit hardest; non-parametric **Wilcoxon signed-rank** tests confirmed significant crisis deterioration ($p < 0.05$). In **COVID-19 (Mar 2020)**, `CFG_06_IF` flagged **`99.4%`** of equities; in the out-of-sample **Lok Sabha 2024** shock, anomaly flags surged **`4.9x`** (`8.1% -> 39.9%`, **`5.73x`** in Small Caps); and **SEBI's Mar 2024 froth warning** produced a delayed post-event wave (`15.1%` Small-Cap anomalies over $t+1\dots t+5$).
+* **86-Event Study & 7 Stress Episodes (`reports/phase9/`):** Regulatory interventions (`+130.6%` median spread jump) and electoral shocks (`+103.4%`) hit hardest; non-parametric **Wilcoxon signed-rank** tests confirmed significant crisis deterioration (`p < 0.05`). In **COVID-19 (Mar 2020)**, `CFG_06_IF` flagged **`99.4%`** of equities; in the out-of-sample **Lok Sabha 2024** shock, anomaly flags surged **`4.9x`** (`8.1% -> 39.9%`, **`5.73x`** in Small Caps); and **SEBI's Mar 2024 froth warning** produced a delayed post-event wave (`15.1%` Small-Cap anomalies over `t+1` to `t+5`).
 
 ---
 
@@ -150,27 +158,30 @@ The repository cleanly separates the **frozen quantitative research core** from 
 
 ```mermaid
 flowchart TB
-    subgraph Research["Frozen Research Core (Phases 1–9)"]
-        SRC["src/ (data, features, labels, modeling)"]
-        MOD["models/phase8_batch5/ (Frozen HGBT, RF, IF)"]
-        DATA["data/ (raw, interim, processed, events)"]
+    subgraph Research["Frozen Research Core"]
+        SRC["src/ - data, features, labels, modeling"]
+        MOD["models/phase8_batch5/ - Frozen HGBT, RF, IF"]
+        DATA["data/ - raw, interim, processed, events"]
     end
 
-    subgraph Automation["Production Ingestion & Inference (.github/workflows + production/)"]
-        GHA["GitHub Actions: liquidity-risk-daily-ingestion.yml<br>Weekdays 10:30 UTC / 16:00 IST (Python 3.13.5 Hash-Pinned)"]
-        PIPE["production/pipeline/ (reconcile, historical_import, audit)"]
-        FEAT["production/features/ (engine, kernels, 005_feature_store.sql)"]
-        INTEL["production/intelligence/ (daily, labels, inference, 006_intelligence.sql)"]
+    subgraph Automation["Production Ingestion & Inference"]
+        GHA["GitHub Actions: Daily Ingestion at 16:00 IST"]
+        PIPE["production/pipeline/ - reconcile & audit"]
+        FEAT["production/features/ - engine & migration 005"]
+        INTEL["production/intelligence/ - daily LRS, HGBT & IF"]
     end
 
-    subgraph Cloud["Database & Web Application (Neon + Vercel)"]
-        NEON[("Neon Serverless PostgreSQL<br>LIQUIDITY_NEON_DATABASE_URL")]
-        WEB["production/web/ (Next.js App Router + Vercel)<br>Pages: /, /screener, /stock, /anomalies, /events, /status<br>APIs: /api/overview, /screener, /stock, /anomalies, /events, /status, /dates"]
+    subgraph Cloud["Database & Web Application"]
+        NEON[("Neon Serverless PostgreSQL")]
+        WEB["production/web/ - Next.js App Router on Vercel"]
     end
 
-    MOD -.->|Read-Only Hash-Verified| INTEL
-    GHA --> PIPE --> FEAT --> INTEL --> NEON
-    NEON -->|Read-Only SSL Queries| WEB
+    MOD -.->|"Read-Only Hash-Verified"| INTEL
+    GHA --> PIPE
+    PIPE --> FEAT
+    FEAT --> INTEL
+    INTEL --> NEON
+    NEON -->|"Read-Only SSL Queries"| WEB
 ```
 
 * **Daily Automation:** `.github/workflows/liquidity-risk-daily-ingestion.yml` runs on weekdays (`30 10 * * 1-5` UTC = `16:00 IST`) with pinned hash-verified wheels (`production/pipeline/requirements-collector.lock`) and executes `production.pipeline.reconcile` followed by `production.intelligence.daily`.
