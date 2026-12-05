@@ -2,11 +2,14 @@
 
 **An institutional-grade quantitative decision-support radar that forecasts 5-day forward liquidity freezes (`HRE_5d`), scores current cross-sectional liquidity risk (`LRS`), and detects structural market anomalies (`Isolation Forest`) across 300 NSE-listed Indian equities—strictly from daily OHLCV data and market benchmarks.**
 
+[![Live Dashboard](https://img.shields.io/badge/Live%20Dashboard-Vercel-000000.svg?logo=vercel)](https://liquidity-risk-intelligence.vercel.app/)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.13-blue.svg)](#quick-start--verification)
-[![ML](https://img.shields.io/badge/scikit--learn-HistGradientBoosting%20%2B%20IF-orange.svg)](#5-machine-learning-models--validation-methodology)
+[![ML](https://img.shields.io/badge/scikit--learn-HistGradientBoosting%20%2B%20IF-orange.svg)](#5-target-engineering-lrs--hre_5d--validation-methodology)
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%20App%20Router-black.svg)](#7-combined-research--production-architecture)
 [![Database](https://img.shields.io/badge/Database-Neon%20PostgreSQL-00e599.svg)](#7-combined-research--production-architecture)
-[![Tests](https://img.shields.io/badge/Research%20Tests-119%20Passing-brightgreen.svg)](#quick-start--verification)
+[![Tests](https://img.shields.io/badge/Research%20Tests-119%20Passing-brightgreen.svg)](#9-quick-start--verification)
+
+**Live Production Dashboard:** [https://liquidity-risk-intelligence.vercel.app/](https://liquidity-risk-intelligence.vercel.app/)
 
 ---
 
@@ -186,7 +189,29 @@ flowchart TB
 
 * **Daily Automation:** `.github/workflows/liquidity-risk-daily-ingestion.yml` runs on weekdays (`30 10 * * 1-5` UTC = `16:00 IST`) with pinned hash-verified wheels (`production/pipeline/requirements-collector.lock`) and executes `production.pipeline.reconcile` followed by `production.intelligence.daily`.
 * **Production Database:** **Neon PostgreSQL** populated via locked transactional migrations (`005_feature_store.sql`, `006_intelligence.sql`), storing `569,690` intelligence observations and `545,690` frozen HGBT/IF scores through `2026-11-16` with atomic cohort guards.
-* **Web Dashboard (`production/web/`):** 6-page **Next.js App Router** application (`/`, `/screener`, `/stock`, `/anomalies`, `/events`, `/status`) backed by 7 read-only API routes, `vercel.json`, and 14 passing Playwright desktop/mobile smoke checks (`production/web/tests/smoke.spec.ts`). *(The legacy Streamlit scaffold in `app/` is preserved untouched.)*
+* **Live Web Dashboard (`production/web/`):** Deployed at [https://liquidity-risk-intelligence.vercel.app/](https://liquidity-risk-intelligence.vercel.app/) — a 6-page **Next.js App Router** application (`/`, `/screener`, `/stock`, `/anomalies`, `/events`, `/status`) backed by 7 read-only API routes, `vercel.json`, and 14 passing Playwright desktop/mobile smoke checks (`production/web/tests/smoke.spec.ts`). *(The legacy Streamlit scaffold in `app/` is preserved untouched.)*
+
+### 7.1 Technology Stack
+
+| Layer | Technologies Used |
+| :--- | :--- |
+| **Data Ingestion & Storage** | Python (`3.10` research / `3.13.5` production), `yfinance`, `pandas`, `numpy`, `pyarrow` (Apache Parquet + Snappy) |
+| **Machine Learning & Statistics** | `scikit-learn` (`HistGradientBoostingClassifier`, `RandomForestClassifier`, `LogisticRegression`, `IsolationForest`), `joblib`, `scipy` (Wilcoxon, Mann-Whitney U) |
+| **Production Database** | **Neon Serverless PostgreSQL** (locked SQL migrations `005_feature_store.sql` and `006_intelligence.sql`) |
+| **Automation & CI/CD** | **GitHub Actions** (`liquidity-risk-daily-ingestion.yml`, `phase1-runtime-validation.yml`), hash-pinned `pip` lockfiles |
+| **Web Frontend & API** | **Next.js App Router**, **React**, **TypeScript**, **Vercel** hosting ([liquidity-risk-intelligence.vercel.app](https://liquidity-risk-intelligence.vercel.app/)) |
+| **Testing & Quality Assurance** | `pytest` (`119` research tests + production integration tests), **Playwright** (`14` desktop/mobile smoke checks) |
+
+### 7.2 Final Deliverables
+
+| Deliverable | Location / Link | Description |
+| :--- | :--- | :--- |
+| **Live Production Web App** | [https://liquidity-risk-intelligence.vercel.app/](https://liquidity-risk-intelligence.vercel.app/) (`production/web/`) | 6-page interactive decision-support dashboard with 7 read-only API routes |
+| **Automated Daily Pipeline** | `.github/workflows/liquidity-risk-daily-ingestion.yml` & `production/` | Weekday post-market EOD ingestion, feature computation, LRS, HGBT, and IF scoring |
+| **Frozen ML Model Binaries** | `models/phase8_batch5/` | Champion `CFG_05_HGBT`, Runner-Up `CFG_04_RF_B`, Baselines, and `CFG_06_IF` with manifests |
+| **Research Feature & Label Library** | `src/` & `configs/` | Modular Python package for `F01–F55` + VIX features, 4-pillar `LRS`, and `HRE_5d` targets |
+| **Curated Event & Stress Studies** | `data/events/market_events.csv` & `reports/phase9/` | 86 historical Indian market shocks, 7 crisis stress tests, and permutation XAI reports |
+| **Audit & Technical Documentation** | `reports/FINAL_RESEARCH_AUDIT.md` & `production/docs/` | Full research audit trail, mathematical specifications, and production handoff docs |
 
 ---
 
